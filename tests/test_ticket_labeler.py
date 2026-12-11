@@ -308,19 +308,17 @@ def labeler():
 
 def test_label_jira_ticket_adds_without_rewriting_the_list():
     issue = Mock()
-    issue.fields.labels = ["cloud30(staging)"]
+    issue.fields.labels = ["staging"]
 
-    labeler().label_jira_ticket(issue, "BB-1", "cloud100(production)")
+    labeler().label_jira_ticket(issue, "ENG-123", "production")
 
-    issue.update.assert_called_once_with(
-        update={"labels": [{"add": "cloud100(production)"}]}
-    )
+    issue.update.assert_called_once_with(update={"labels": [{"add": "production"}]})
 
 
 def test_label_jira_ticket_skips_a_label_already_there():
     issue = Mock()
-    issue.fields.labels = ["cloud30(staging)"]
+    issue.fields.labels = ["staging"]
 
-    labeler().label_jira_ticket(issue, "BB-1", "cloud30(staging)")
+    labeler().label_jira_ticket(issue, "ENG-123", "staging")
 
     issue.update.assert_not_called()

@@ -242,7 +242,7 @@ class TicketLabeler:
 
         if label not in issue.fields.labels:
             # Add on Jira's side: writing back the list read earlier drops a label another run
-            # added in between (cloud30 and cloud100 labelling the same ticket).
+            # added in between (two environments labelling the same ticket).
             issue.update(update={"labels": [{"add": label}]})
 
         return issue
