@@ -129,35 +129,3 @@ def test_branch_exists():
 
 def teardown_module():
     repo.close()
-
-
-def test_get_merged_pr_numbers_internal():
-    output = (
-        "commit 6bc22dacce6aa6d036ca58bcbed23aceff61609e\n"
-        "6bc22dacce6aa6d036ca58bcbed23aceff61609e Merge pull request #22344 from 15five/ENG-1357\n"
-        "commit 0fa63c345191896add555d1d2fb0c56023ab4838\n"
-        "0fa63c345191896add555d1d2fb0c56023ab4838 Merge branch 'dev' into feature\n"
-    )
-    assert shas._get_merged_pr_numbers(output) == {
-        22344: "6bc22dacce6aa6d036ca58bcbed23aceff61609e"
-    }
-
-
-def test_get_merged_pr_numbers_finds_stacked_layer():
-    # A stack's upper layer merges into the layer below, then the bottom merges into master.
-    repo.git.checkout("master")
-    last_deployed_commit = commit_random_file()
-    repo.git.checkout("-b", "layer_1")
-    commit_random_file()
-    repo.git.checkout("-b", "layer_2")
-    commit_random_file()
-    repo.git.checkout("layer_1")
-    repo.git.merge("--no-ff", "layer_2", "-m", "Merge pull request #2 from org/layer_2")
-    layer_2_merge = repo.head.commit.hexsha
-    repo.git.checkout("master")
-    repo.git.merge("--no-ff", "layer_1", "-m", "Merge pull request #1 from org/layer_1")
-
-    merged = shas.get_merged_pr_numbers(
-        last_deployed_commit.hexsha, repo.head.commit.hexsha
-    )
-    assert merged == {1: repo.head.commit.hexsha, 2: layer_2_merge}

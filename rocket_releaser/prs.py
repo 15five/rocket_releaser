@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from .graphql import GraphQL
 
@@ -20,16 +20,9 @@ class PRs:
     def clear_cache(self):
         self._request_dicts = None
 
-    def pull_request_dicts(
-        self,
-        deploy_shas: List[str] = [],
-        merged_pr_numbers: Optional[Dict[int, str]] = None,
-    ) -> List[dict]:
+    def pull_request_dicts(self, deploy_shas: List[str] = []) -> List[dict]:
         """
         gets PR's associated with deploy shas. Cached so calling multiple times won't result in unnecessary API calls.
-
-        :param merged_pr_numbers: PR number -> merge sha, from SHAs.get_merged_pr_numbers. Looked up
-            directly when the deploy shas didn't already find them (stacked PRs in merge-commit repos).
         """
 
         # number of associatedPullRequests to pull is entirely arbitrary
@@ -46,6 +39,7 @@ query associatedPRs($sha: String, $repo: String!, $owner: String!){
               number
               body
               merged
+              headRefName
             }
           }
         }
@@ -99,41 +93,56 @@ query associatedPRs($sha: String, $repo: String!, $owner: String!){
                         "commit %s not found or has no associated PRs", sha, exc_info=1
                     )
 
-            for pr_num, merge_sha in (merged_pr_numbers or {}).items():
-                if pr_num in seen:
-                    continue
-                pr = self._pull_request_by_number(graph_ql, pr_num)
-                if pr is None:
-                    continue
-                pr["deploy_sha"] = merge_sha
-                pull_request_dicts.append(pr)
-                seen[pr_num] = True
+            # GitHub attributes a stack's commits to its bottom PR, so the layers above it are only
+            # reachable by walking up the head branches. A layer counts when its merge commit is in
+            # this deploy, which also keeps out old PRs on a reused branch name.
+            to_walk = list(pull_request_dicts)
+            while to_walk:
+                for child in self._merged_children(graph_ql, to_walk.pop()):
+                    merge_sha = (child.get("mergeCommit") or {}).get("oid")
+                    if child["number"] in seen or merge_sha not in deploy_shas:
+                        continue
+                    child["deploy_sha"] = merge_sha
+                    pull_request_dicts.append(child)
+                    seen[child["number"]] = True
+                    to_walk.append(child)
 
             self._request_dicts = pull_request_dicts
 
         return self._request_dicts
 
-    def _pull_request_by_number(self, graph_ql: GraphQL, pr_num: int) -> Optional[dict]:
+    def _merged_children(self, graph_ql: GraphQL, pr: dict) -> List[dict]:
+        if not pr.get("headRefName"):
+            return []
         query = """
-query pullRequest($number: Int!, $repo: String!, $owner: String!){
+query mergedChildren($base: String!, $repo: String!, $owner: String!){
   repository(name: $repo, owner: $owner) {
-    pullRequest(number: $number) {
-      title
-      number
-      body
-      merged
+    pullRequests(baseRefName: $base, states: MERGED, first: 50) {
+      nodes {
+        title
+        number
+        body
+        merged
+        headRefName
+        mergeCommit {
+          oid
+        }
+      }
     }
   }
 }
 """
         result = graph_ql.run_query(
             query,
-            {"number": pr_num, "repo": self.repo_name, "owner": self.repo_owner},
+            {
+                "base": pr["headRefName"],
+                "repo": self.repo_name,
+                "owner": self.repo_owner,
+            },
         )
-        pr = ((result.get("data") or {}).get("repository") or {}).get("pullRequest")
-        if result.get("errors") or pr is None:
+        repository = (result.get("data") or {}).get("repository") or {}
+        if result.get("errors"):
             logger.warning(
-                f"could not look up merged pr #{pr_num}: {result.get('errors')}"
+                f"could not look up PRs stacked on #{pr['number']}: {result['errors']}"
             )
-            return None
-        return pr
+        return ((repository.get("pullRequests") or {}).get("nodes")) or []

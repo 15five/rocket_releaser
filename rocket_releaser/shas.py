@@ -1,12 +1,10 @@
 import subprocess
 import logging
 from os import path
-from typing import Dict, List
+from typing import List
 import re
 
 logger = logging.getLogger(__name__)
-
-MERGE_PR_RE = re.compile(r"^([0-9a-f]{40}) Merge pull request #(\d+) from ")
 
 
 def branch_exists(repo_dir: str, branch_name: str):
@@ -79,40 +77,6 @@ class SHAs:
         logger.debug(f"rev-list SHAs: {shas}")
 
         return shas
-
-    def get_merged_pr_numbers(
-        self, from_revision: str, to_revision: str
-    ) -> Dict[int, str]:
-        """
-        PR numbers named by "Merge pull request #N" commits in the range, mapped to the merge sha.
-
-        GitHub's associatedPullRequests attributes a stacked PR's merge commit to the stack's
-        bottom PR, so in repos that merge with merge commits the upper layers are only found here.
-        Call after get_shas, which fetches the branch.
-        """
-        rev_list_args = self.base_args + [
-            "rev-list",
-            "--merges",
-            from_revision + "..." + to_revision,
-            "--format=%H %s",
-        ]
-
-        try:
-            output = subprocess.check_output(rev_list_args).decode("utf-8")
-        except subprocess.CalledProcessError:
-            logger.exception("subprocess call failed")
-            output = ""
-
-        return self._get_merged_pr_numbers(output)
-
-    @staticmethod
-    def _get_merged_pr_numbers(rev_list_output: str) -> Dict[int, str]:
-        merged = {}
-        for line in rev_list_output.splitlines():
-            match = MERGE_PR_RE.match(line.rstrip("\r"))
-            if match:
-                merged[int(match.group(2))] = match.group(1)
-        return merged
 
     def _get_shas(self, commit_msgs: str) -> List[str]:
         """returns shas, inlcuding cherry-picked shas"""
