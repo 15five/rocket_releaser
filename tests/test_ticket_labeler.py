@@ -298,3 +298,27 @@ def test_get_jira_ticket_maps_for_multiple_issue_string():
     assert jira_ticket_info[1]["transition"] == "fixes"
     assert jira_ticket_info[2]["issue"] == "ENG-4567"
     assert jira_ticket_info[2]["transition"] is None
+
+
+def labeler():
+    return TicketLabeler(
+        "", [], "", "", "fakeJiraToken", "bob@company.com", "https://foo.atlassian.net"
+    )
+
+
+def test_label_jira_ticket_adds_without_rewriting_the_list():
+    issue = Mock()
+    issue.fields.labels = ["staging"]
+
+    labeler().label_jira_ticket(issue, "ENG-123", "production")
+
+    issue.update.assert_called_once_with(update={"labels": [{"add": "production"}]})
+
+
+def test_label_jira_ticket_skips_a_label_already_there():
+    issue = Mock()
+    issue.fields.labels = ["staging"]
+
+    labeler().label_jira_ticket(issue, "ENG-123", "staging")
+
+    issue.update.assert_not_called()
