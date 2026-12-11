@@ -241,7 +241,9 @@ class TicketLabeler:
             raise ValueError("labels can't have spaces!")
 
         if label not in issue.fields.labels:
-            issue.update(fields={"labels": issue.fields.labels + [label]})
+            # Add on Jira's side: writing back the list read earlier drops a label another run
+            # added in between (cloud30 and cloud100 labelling the same ticket).
+            issue.update(update={"labels": [{"add": label}]})
 
         return issue
 
