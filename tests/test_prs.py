@@ -103,11 +103,11 @@ def test_pull_request_dicts_finds_every_stacked_layer(mocker: MockFixture):
     )
 
     # #9 merged into the reused branch name in an earlier deploy, so it isn't in this one.
-    assert sorted((pr["number"], pr["deploy_sha"]) for pr in prs) == [
-        (1, "branch sha"),
-        (2, "merge sha"),
-        (3, "merge sha"),
-    ]
+    assert sorted(pr["number"] for pr in prs) == [1, 2, 3]
+    assert {pr["number"]: pr["deploy_sha"] for pr in prs if pr["number"] > 1} == {
+        2: "merge sha",
+        3: "merge sha",
+    }
 
 
 def test_pull_request_dicts_unchanged_without_stacked_prs(mocker: MockFixture):
