@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 
 from .graphql import GraphQL
 
@@ -39,6 +39,7 @@ query associatedPRs($sha: String, $repo: String!, $owner: String!){
               number
               body
               merged
+              headRefName
             }
           }
         }
@@ -92,6 +93,56 @@ query associatedPRs($sha: String, $repo: String!, $owner: String!){
                         "commit %s not found or has no associated PRs", sha, exc_info=1
                     )
 
+            # GitHub attributes a stack's commits to its bottom PR, so the layers above it are only
+            # reachable by walking up the head branches. A layer counts when its merge commit is in
+            # this deploy, which also keeps out old PRs on a reused branch name.
+            to_walk = list(pull_request_dicts)
+            while to_walk:
+                for child in self._merged_children(graph_ql, to_walk.pop()):
+                    merge_sha = (child.get("mergeCommit") or {}).get("oid")
+                    if child["number"] in seen or merge_sha not in deploy_shas:
+                        continue
+                    child["deploy_sha"] = merge_sha
+                    pull_request_dicts.append(child)
+                    seen[child["number"]] = True
+                    to_walk.append(child)
+
             self._request_dicts = pull_request_dicts
 
         return self._request_dicts
+
+    def _merged_children(self, graph_ql: GraphQL, pr: dict) -> List[dict]:
+        if not pr.get("headRefName"):
+            return []
+        query = """
+query mergedChildren($base: String!, $repo: String!, $owner: String!){
+  repository(name: $repo, owner: $owner) {
+    pullRequests(baseRefName: $base, states: MERGED, first: 50) {
+      nodes {
+        title
+        number
+        body
+        merged
+        headRefName
+        mergeCommit {
+          oid
+        }
+      }
+    }
+  }
+}
+"""
+        result = graph_ql.run_query(
+            query,
+            {
+                "base": pr["headRefName"],
+                "repo": self.repo_name,
+                "owner": self.repo_owner,
+            },
+        )
+        repository = (result.get("data") or {}).get("repository") or {}
+        if result.get("errors"):
+            logger.warning(
+                f"could not look up PRs stacked on #{pr['number']}: {result['errors']}"
+            )
+        return ((repository.get("pullRequests") or {}).get("nodes")) or []
