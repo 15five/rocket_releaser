@@ -47,3 +47,38 @@ def test_pull_request_dicts_should_have_correct_content():
     assert pull_request_dicts[0]["number"] == 12
     assert pull_request_dicts[0]["body"] == "test"
     assert pull_request_dicts[0]["deploy_sha"] == "fake sha"
+
+
+class StackGraphQL:
+    """Sha lookups return the stack's bottom PR; number lookups return the PR asked for."""
+
+    def run_query(self, query, variables):
+        if "number" in variables:
+            node = {
+                "number": variables["number"],
+                "title": "layer",
+                "body": "",
+                "merged": True,
+            }
+            return {"data": {"repository": {"pullRequest": node}}}
+        node = {"number": 1, "title": "bottom", "body": "", "merged": True}
+        return {
+            "data": {
+                "repository": {
+                    "commit": {"associatedPullRequests": {"edges": [{"node": node}]}}
+                }
+            }
+        }
+
+
+def test_pull_request_dicts_adds_merged_prs_the_shas_missed(mocker: MockFixture):
+    mocker.patch("rocket_releaser.prs.GraphQL", return_value=StackGraphQL())
+
+    prs = PRs("fake token", "15five", "repoName").pull_request_dicts(
+        ["sha of 1"], {1: "merge sha 1", 2: "merge sha 2"}
+    )
+
+    assert [(pr["number"], pr["deploy_sha"]) for pr in prs] == [
+        (1, "sha of 1"),
+        (2, "merge sha 2"),
+    ]

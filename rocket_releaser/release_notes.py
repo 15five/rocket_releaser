@@ -110,9 +110,9 @@ def release_notes(
     logger.info(
         f"Pulling deploy SHAs from {search_branch} branch in {repo_dir}. {from_revision}...{to_revision}"
     )
-    deploy_shas = SHAs(repo_dir, fetch_before).get_shas(
-        from_revision, to_revision, branch=search_branch
-    )
+    shas = SHAs(repo_dir, fetch_before)
+    deploy_shas = shas.get_shas(from_revision, to_revision, branch=search_branch)
+    merged_pr_numbers = shas.get_merged_pr_numbers(from_revision, to_revision)
 
     logger.info(f"Pulling PR bodies from GitHub. Searching {len(deploy_shas)} SHAs.")
     prs = PRs(github_token, org_name, repo_name)
@@ -120,7 +120,9 @@ def release_notes(
     # Shas might be associated with unmerged pr's if the pr rebased itself to include that sha
     # We only want merged pr's
     pull_request_dicts = [
-        pr for pr in prs.pull_request_dicts(deploy_shas) if pr["merged"]
+        pr
+        for pr in prs.pull_request_dicts(deploy_shas, merged_pr_numbers)
+        if pr["merged"]
     ]
 
     num_jira_tickets: int = 0
